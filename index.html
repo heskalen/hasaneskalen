@@ -160,9 +160,92 @@ document.getElementById('year').textContent = new Date().getFullYear();
     console.warn("Otomatik güncelleme şu an yapılamadı, mevcut liste gösteriliyor.", err);
   }
 })();
+<script>
+document.getElementById('year').textContent = new Date().getFullYear();
+
+(async function yayinlariGuncelle() {
+  const orcidUrl = "https://orcid.org/0000-0002-4523-6573";
+  const baslangicYili = 2023;
+  const cacheKey = "eskalen_pubs_tr_v1";
+  const onBesGunMs = 15 * 24 * 60 * 60 * 1000;
+
+  function yayinlariCiz(works) {
+    const yillaraGore = {};
+    let toplamYayin = 0;
+    let enYeniYil = baslangicYili;
+
+    works.forEach(work => {
+      const yil = work.publication_year;
+      if (!yil || yil < baslangicYili) return;
+
+      const baslik = work.title || "Başlıksız Yayın";
+      const yazarlar = (work.authorships || [])
+        .map(a => a.author?.display_name)
+        .filter(Boolean)
+        .join(", ");
+      const dergi = work.primary_location?.source?.display_name || "";
+      const cilt = work.biblio?.volume ? `, Cilt ${work.biblio.volume}` : "";
+      const sayfa = work.biblio?.first_page
+        ? `, s. ${work.biblio.first_page}${work.biblio.last_page && work.biblio.last_page !== work.biblio.first_page ? "–" + work.biblio.last_page : ""}`
+        : "";
+
+      const doi = work.doi || "";
+      const scholarUrl = `https://scholar.google.com/scholar?q=${encodeURIComponent('"' + baslik + '"')}`;
+
+      if (!yillaraGore[yil]) yillaraGore[yil] = [];
+      yillaraGore[yil].push({ baslik, yazarlar, dergi, cilt, sayfa, doi, scholarUrl });
+      toplamYayin++;
+      if (yil > enYeniYil) enYeniYil = yil;
+    });
+
+    if (toplamYayin === 0) return;
+
+    const siraliYillar = Object.keys(yillaraGore).sort((a, b) => b - a);
+    let htmlCiktisi = "";
+
+    siraliYillar.forEach(yil => {
+      const liste = yillaraGore[yil];
+      htmlCiktisi += `<h3 class="yearhead">${yil} · ${liste.length} yayın</h3>`;
+      liste.forEach(pub => {
+        const dergiBilgisi = pub.dergi ? `${pub.dergi} · ${yil}${pub.cilt}${pub.sayfa}` : `${yil}`;
+        const doiLinki = pub.doi ? `<a href="${pub.doi}" rel="noopener noreferrer" target="_blank">DOI ↗</a> · ` : "";
+        htmlCiktisi += `
+          <div class="paper">
+            <strong>${pub.baslik}</strong>
+            <small>${pub.yazarlar}</small><br/>
+            <small>${dergiBilgisi}</small> · ${doiLinki}<a href="${pub.scholarUrl}" rel="noopener noreferrer" target="_blank">Google Scholar’da bul ↗</a>
+          </div>`;
+      });
+    });
+
+    document.getElementById("yayinlar-baslik").textContent = `Bilimsel Yayınlar · ${baslangicYili}–${enYeniYil}`;
+    document.getElementById("yayinlar-aciklama").textContent = `Akademik indeksler (OpenAlex / Crossref / ORCID) üzerinden otomatik güncellenen ${toplamYayin} bilimsel yayın (${baslangicYili} ve sonrası).`;
+    document.getElementById("dinamik-yayinlar").innerHTML = htmlCiktisi;
+  }
+
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+    if (cached && (Date.now() - cached.timestamp < onBesGunMs) && Array.isArray(cached.works)) {
+      yayinlariCiz(cached.works);
+      return;
+    }
+
+    const response = await fetch(
+      `https://api.openalex.org/works?filter=author.orcid:${orcidUrl},publication_year:>${baslangicYili - 1}&sort=publication_year:desc&per-page=100`
+    );
+    if (!response.ok) return;
+
+    const data = await response.json();
+    const works = data.results || [];
+    if (works.length === 0) return;
+
+    localStorage.setItem(cacheKey, JSON.stringify({ timestamp: Date.now(), works }));
+    yayinlariCiz(works);
+
+  } catch (err) {
+    console.warn("Otomatik güncelleme şu an yapılamadı, mevcut liste gösteriliyor.", err);
+  }
+})();
 </script>
-<!-- Cloudflare Web Analytics -->
-<script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "1a55ab91acc14071ae2e6adb1563548e"}'></script>
-<!-- End Cloudflare Web Analytics -->
 </body>
 </html>
